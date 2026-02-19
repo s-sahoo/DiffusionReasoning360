@@ -1,13 +1,13 @@
 #!/bin/bash
 #SBATCH --job-name=server_llm_as_verifier
-#SBATCH --partition=main
+#SBATCH --partition=higherprio
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=64
 #SBATCH --gres=gpu:8
 #SBATCH --time=720:00:00
 #SBATCH --output=slurm/serve_llm_as_verifier_%j.log
-#SBATCH --error=slurm/serve_llm_as_verifier_%j.err
+#SBATCH --error=slurm/serve_llm_as_verifier_%j.log
 
 
 # (1) detect this node’s primary IP

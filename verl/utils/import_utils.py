@@ -69,6 +69,22 @@ def is_trl_available():
     return trl_spec is not None
 
 
+@cache
+def get_auto_model_for_vision2seq():
+    """Return the transformers Auto class for vision-to-sequence (VL) models.
+    In transformers >= 4.54.0 this is AutoModelForImageTextToText; in older versions it is AutoModelForVision2Seq.
+    """
+    import transformers
+    from packaging import version
+
+    if version.parse(transformers.__version__) >= version.parse("4.54.0"):
+        from transformers import AutoModelForImageTextToText
+        return AutoModelForImageTextToText
+    else:
+        from transformers import AutoModelForVision2Seq
+        return AutoModelForVision2Seq
+
+
 def import_external_libs(external_libs=None):
     if external_libs is None:
         return

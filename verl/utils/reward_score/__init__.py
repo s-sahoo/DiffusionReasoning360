@@ -13,6 +13,8 @@
 # limitations under the License.
 # from . import gsm8k, math, prime_math, prime_code
 
+import time
+
 from verl.utils.import_utils import deprecated
 
 
@@ -40,6 +42,8 @@ def default_compute_score(
     Raises:
         NotImplementedError: If the reward function is not implemented for the given data source.
     """
+    start_time = time.perf_counter()
+
     # Handle extra_info format robustly
     reward_metric = None
     if extra_info and isinstance(extra_info, dict):
@@ -47,6 +51,9 @@ def default_compute_score(
 
     # math
     if data_source.startswith("math"):
+        # # TODO: remove this after testing
+        # # added by @nightlessbaron for infra tests
+        # reward_metric = "math_dapo"
         if reward_metric == "prime_math":
             from . import prime_math
             res = prime_math.compute_score(solution_str, ground_truth)
@@ -55,6 +62,9 @@ def default_compute_score(
             res = math_llm_judge.compute_score(
                 solution_str, ground_truth, extra_info=extra_info
             )
+        elif reward_metric == "math_dapo":
+            from . import math_dapo
+            res = math_dapo.compute_score(solution_str, ground_truth)
         else:
             # Default
             from . import naive_dapo
@@ -113,6 +123,13 @@ def default_compute_score(
     elif data_source in ["ood__ifbench"]:
         from . import ifbench
         res = ifbench.compute_score(solution_str, ground_truth, extra_info=extra_info)
+    elif data_source in ["deepmath", "DeepMath", "zwhe99/DeepMath-103K"]:
+        from . import deepmath
+        res = deepmath.compute_score(solution_str, ground_truth, extra_info=extra_info)
+    elif data_source in ["stem_nemotron", "nemotron_stem"]:
+        from . import nemotron_stem
+        res = nemotron_stem.compute_score(solution_str, ground_truth, extra_info=extra_info)
+
     # NOTE: above is added by Reasoning360
     elif data_source == "openai/gsm8k":
         from . import gsm8k
@@ -175,15 +192,49 @@ def default_compute_score(
 
         res = search_r1_like_qa_em.compute_score(solution_str, ground_truth)
 
+    elif data_source.startswith("synlogic"):
+        from .synlogic.synlogic import verifier_classes
+        from .synlogic.data import Data
+        
+        form_solution = solution_str.strip().split('</think>')[-1].strip()
+        # with open("solution_str_Qwen3-4B.txt_maze", "a") as f:
+        #     f.write("data_source: " + data_source + '\n')
+        #     f.write("solution_str: " + solution_str + '\n')
+        #     f.write("form_solution: " + form_solution + '\n')
+        #     f.write('-'*32 + '\n')
+        data = Data.from_json_str(extra_info["game_data_str"])
+        verifier = verifier_classes[data_source.replace("synlogic_", "")]()
+        res = verifier.verify(data, form_solution)
+        if res:
+            res = 1.0
+        else:
+            res = 0.0
+    
     else:
         raise NotImplementedError(f"Reward function is not implemented for {data_source=}")
 
+    # Calculate elapsed time
+    elapsed = time.perf_counter() - start_time
+
+    # Log slow samples (>1 second)
+    if elapsed > 10.0:
+        print(f"[SLOW REWARD] {data_source}: {elapsed:.2f}s")
+
+    # Return result with timing metadata
+    # Always ensure "score" and "acc" keys are present for consistency
     if isinstance(res, dict):
+        res["_reward_time"] = elapsed
+        res["_data_source"] = data_source
+        # Ensure "acc" is present if not already
+        if "acc" not in res:
+            res["acc"] = res.get("score", 0.0)
         return res
     elif isinstance(res, int | float | bool):
-        return float(res)
+        score = float(res)
+        return {"score": score, "acc": score, "_reward_time": elapsed, "_data_source": data_source}
     else:
-        return float(res[0])
+        score = float(res[0])
+        return {"score": score, "acc": score, "_reward_time": elapsed, "_data_source": data_source}
 
 
 @deprecated("verl.utils.reward_score.default_compute_score")

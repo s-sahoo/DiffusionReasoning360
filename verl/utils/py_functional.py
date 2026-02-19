@@ -112,7 +112,18 @@ def timeout_limit(seconds: float, use_signals: bool = False):
                     process.terminate()
                     process.join(timeout=0.5)  # Give it a moment to terminate
                     if process.is_alive():
+                        try:
+                            process.kill()
+                            print(f"Warning: Escalated to force kill process {process.pid}")
+                        except AttributeError:
+                            os.kill(process.pid, signal.SIGKILL)
+                            print(f"Fall back to very old way of killing process")
+                        process.join(timeout=0.5) 
+                    
+                    if process.is_alive():
                         print(f"Warning: Process {process.pid} did not terminate gracefully after timeout.")
+                        raise TimeoutError(f"Function {func.__name__} timed out after {seconds} seconds and could not be killed (pid={process.pid})!")
+
                     # Update function name in error message if needed (optional but good practice)
                     raise TimeoutError(f"Function {func.__name__} timed out after {seconds} seconds (multiprocessing)!")
 
@@ -162,7 +173,7 @@ def union_two_dict(dict1: dict, dict2: dict):
     return dict1
 
 
-def append_to_dict(data: dict, new_data: dict):
+def append_to_dict(data: dict, new_data: dict, prefix: str = ""):
     """Append values from new_data to lists in data.
 
     For each key in new_data, this function appends the corresponding value to a list
@@ -176,9 +187,10 @@ def append_to_dict(data: dict, new_data: dict):
         None: The function modifies data in-place.
     """
     for key, val in new_data.items():
-        if key not in data:
-            data[key] = []
-        data[key].append(val)
+        new_key = f"{prefix}{key}"
+        if new_key not in data:
+            data[new_key] = []
+        data[new_key].append(val)
 
 
 class NestedNamespace(SimpleNamespace):

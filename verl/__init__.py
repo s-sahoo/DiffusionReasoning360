@@ -12,6 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# use this if conda environment is sync-rl-v3 otherwise don't import it
+import os
+if os.getenv("CONDA_DEFAULT_ENV") == "sync-rl-v3":
+    import flash_rl # noqa: F401
+else:
+    pass
+
 import importlib
 import logging
 import os
@@ -23,7 +30,6 @@ from packaging.version import parse as parse_version
 from .protocol import DataProto
 from .utils.device import is_npu_available
 from .utils.logging_utils import set_basic_config
-
 
 version_folder = os.path.dirname(os.path.join(os.path.abspath(__file__)))
 
@@ -63,3 +69,31 @@ if is_npu_available:
         raise ImportError(
             f"package {package_name} is not installed, please run pip install {package_name}=={required_version_spec}"
         ) from e
+
+    # In verl, the driver process aggregates the computation results of workers via Ray.
+    # Therefore, after a worker completes its computation job, it will package the output
+    # using tensordict and transfer it to the CPU. Since the `to` operation of tensordict
+    # is non-blocking, when transferring data from a device to the CPU, it is necessary to
+    # ensure that a batch of data has been completely transferred before being used on the
+    # host; otherwise, unexpected precision issues may arise. Tensordict has already noticed
+    # this problem and fixed it. Ref: https://github.com/pytorch/tensordict/issues/725
+    # However, the relevant modifications only cover CUDA and MPS devices and do not take effect
+    # for third-party devices such as NPUs. This patch fixes this issue, and the relevant
+    # modifications can be removed once the fix is merged into tensordict.
+
+    import tensordict
+
+    if parse_version(tensordict.__version__) < parse_version("0.10.0"):
+        from tensordict.base import TensorDictBase
+
+        def _sync_all_patch(self):
+            from torch._utils import _get_available_device_type, _get_device_module
+
+            device_type = _get_available_device_type()
+            if device_type is None:
+                return
+
+            device_module = _get_device_module(device_type)
+            device_module.synchronize()
+
+        TensorDictBase._sync_all = _sync_all_patch
